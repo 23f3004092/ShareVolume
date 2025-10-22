@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CarMax - Shares Outstanding</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            margin: 0;
+            padding: 20px;
+            background-color: #f4f7f6;
+            color: #333;
+        }
+        .container {
+            max-width: 900px;
+            margin: 20px auto;
+            padding: 30px;
+            background-color: #fff;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        }
+        h1 {
+            color: #007bff;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+        }
+        .share-info {
+            background-color: #e9ecef;
+            padding: 25px;
+            border-radius: 5px;
+            margin-bottom: 25px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            text-align: center;
+        }
+        .share-info div {
+            padding: 15px;
+        }
+        .share-info label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 8px;
+            color: #555;
+        }
+        .share-info .value {
+            font-size: 1.8em;
+            font-weight: bold;
+            color: #0056b3;
+        }
+        .share-info .fy {
+            font-size: 1.2em;
+            color: #007bff;
+        }
+        .error {
+            color: #dc3545;
+            text-align: center;
+            font-weight: bold;
+            margin-top: 20px;
+        }
+        .loading {
+            text-align: center;
+            font-size: 1.2em;
+            color: #6c757d;
+            margin-top: 20px;
+        }
+        #attachment-container {
+            margin-top: 30px;
+            padding: 20px;
+            border: 1px dashed #ccc;
+            border-radius: 5px;
+            background-color: #f8f9fa;
+        }
+        #attachment-container h2 {
+            margin-top: 0;
+            color: #495057;
+            font-size: 1.5em;
+        }
+        #attachment-container a {
+            color: #007bff;
+            text-decoration: none;
+        }
+        #attachment-container a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1 id="share-entity-name">CarMax - Shares Outstanding</h1>
+
+        <div class="share-info">
+            <div id="share-max">
+                <label>Max Shares Outstanding</label>
+                <div class="value" id="share-max-value">Loading...</div>
+                <div class="fy" id="share-max-fy">Loading...</div>
+            </div>
+            <div id="share-min">
+                <label>Min Shares Outstanding</label>
+                <div class="value" id="share-min-value">Loading...</div>
+                <div class="fy" id="share-min-fy">Loading...</div>
+            </div>
+        </div>
+
+        <div id="attachment-container">
+            <h2>Attachments</h2>
+            <p><a href="uid.txt" download>uid.txt</a></p>
+        </div>
+
+        <div id="error-message" class="error"></div>
+        <div id="loading-message" class="loading">Loading data...</div>
+    </div>
+
+    <script>
+        function updateDom(data) {
+            document.title = `${data.entityName} - Shares Outstanding`;
+            document.getElementById('share-entity-name').innerText = `${data.entityName} - Shares Outstanding`;
+
+            document.getElementById('share-max-value').innerText = data.max.val.toLocaleString();
+            document.getElementById('share-max-fy').innerText = `FY: ${data.max.fy}`;
+
+            document.getElementById('share-min-value').innerText = data.min.val.toLocaleString();
+            document.getElementById('share-min-fy').innerText = `FY: ${data.min.fy}`;
+
+            document.getElementById('loading-message').style.display = 'none';
+            document.getElementById('error-message').innerText = '';
+        }
+
+        function fetchCompanyData(cik) {
+            const userAgent = 'YourAppName (your.email@example.com)'; // Replace with your actual app name and email
+            const apiUrl = `https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/dei/EntityCommonStockSharesOutstanding.json`;
+            
+            fetch(apiUrl, {
+                headers: {
+                    'User-Agent': userAgent
+                }
+            })
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                const filteredShares = data.units.shares.filter(share => {
+                    return parseInt(share.fy) > 2020 && typeof share.val === 'number';
+                });
+
+                if (filteredShares.length === 0) {
+                    throw new Error('No share data found after 2020.');
+                }
+
+                let maxShare = filteredShares[0];
+                let minShare = filteredShares[0];
+
+                filteredShares.forEach(share => {
+                    if (share.val > maxShare.val) {
+                        maxShare = share;
+                    }
+                    if (share.val < minShare.val) {
+                        minShare = share;
+                    }
+                });
+
+                const processedData = {
+                    entityName: data.entityName,
+                    max: {
+                        val: maxShare.val,
+                        fy: maxShare.fy
+                    },
+                    min: {
+                        val: minShare.val,
+                        fy: minShare.fy
+                    }
+                };
+
+                updateDom(processedData);
+
+                const dataJson = JSON.stringify(processedData, null, 2);
+                const blob = new Blob([dataJson], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'data.json';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+
+            })
+            .catch(error => {
+                console.error('Error fetching or processing data:', error);
+                document.getElementById('error-message').innerText = `Failed to load data: ${error.message}`;
+                document.getElementById('loading-message').style.display = 'none';
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+            const cik = params.get('CIK');
+
+            if (cik && /^S*\d{10}\?*$/.test(cik)) {
+                fetchCompanyData(cik.replace(/[^0-9]/g, ''));
+            } else {
+                fetchCompanyData('0001170010'); // Default to CarMax CIK
+            }
+        });
+    </script>
+</body>
+</html>
